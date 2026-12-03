@@ -1,0 +1,99 @@
+name: iOS Build
+
+# 每次 push 或手動觸發都會在 GitHub 提供的 macOS 機器上編譯一次。
+# 目的：在沒有 Mac 的情況下，確認這個 Xcode 專案真的編譯得過。
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: 編譯（iOS 模擬器）
+    runs-on: macos-15
+    timeout-minutes: 25
+
+    steps:
+      - name: 取得程式碼
+        uses: actions/checkout@v4
+
+      - name: 顯示 Xcode 版本
+        run: xcodebuild -version
+
+      - name: 編譯
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project DrawSeek.xcodeproj \
+            -scheme DrawSeek \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build.log
+
+      - name: 整理錯誤與警告
+        if: always()
+        run: |
+          echo "===== ERRORS ====="
+          grep -n "error:" build.log || echo "(沒有錯誤)"
+          echo
+          echo "===== WARNINGS ====="
+          grep -n "warning:" build.log | head -60 || echo "(沒有警告)"
+
+      - name: 保留完整紀錄
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+  screenshot:
+    name: 開模擬器截圖
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 25
+    continue-on-error: true
+
+    steps:
+      - name: 取得程式碼
+        uses: actions/checkout@v4
+
+      - name: 編譯給模擬器用
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project DrawSeek.xcodeproj \
+            -scheme DrawSeek \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tail -20
+
+      - name: 啟動模擬器、安裝並截圖
+        run: |
+          set -e
+          xcrun simctl list devices available
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "使用模擬器 $UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          APP=$(find build/Build/Products -maxdepth 3 -name "DrawSeek.app" | head -1)
+          echo "安裝 $APP"
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" com.example.DrawSeek
+          sleep 8
+          xcrun simctl io "$UDID" screenshot 01-launch.png
+          sleep 3
+          xcrun simctl io "$UDID" screenshot 02-launch.png
+
+      - name: 上傳截圖
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-screenshots
+          path: "*.png"
+          if-no-files-found: ignore
