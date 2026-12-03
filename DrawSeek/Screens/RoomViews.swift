@@ -164,7 +164,7 @@ struct JoinRoomView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("輸入房主給你的代碼")
                     .font(.ui(27, .bold)).foregroundColor(DS.ink)
-                Text("代碼共 6 碼，由英文字母和數字組成。")
+                Text("代碼是 6 位數字，跟房主拿。")
                     .font(.ui(16)).foregroundColor(DS.sec)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
