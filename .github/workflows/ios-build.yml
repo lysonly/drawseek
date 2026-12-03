@@ -1,18 +1,24 @@
 name: iOS Build
 
-# 每次 push 或手動觸發都會在 GitHub 提供的 macOS 機器上編譯一次。
-# 目的：在沒有 Mac 的情況下，確認這個 Xcode 專案真的編譯得過。
+# 在 GitHub 提供的 macOS 機器上編譯、截圖、錄影、打包。
+# 全部放在同一個 job，只需要排隊搶一次機器。
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
 
+concurrency:
+  group: ios-build
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: 編譯（iOS 模擬器）
+    name: 編譯與驗證
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 45
+    permissions:
+      contents: write
 
     steps:
       - name: 取得程式碼
@@ -28,7 +34,7 @@ jobs:
             -project DrawSeek.xcodeproj \
             -scheme DrawSeek \
             -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
+            -sdk iphonesimulator \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build.log
@@ -42,50 +48,22 @@ jobs:
           echo "===== WARNINGS ====="
           grep -n "warning:" build.log | head -60 || echo "(沒有警告)"
 
-      - name: 保留完整紀錄
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build.log
-          if-no-files-found: ignore
-
-  screenshot:
-    name: 開模擬器截所有畫面
-    needs: build
-    runs-on: macos-15
-    timeout-minutes: 35
-    permissions:
-      contents: write
-
-    steps:
-      - name: 取得程式碼
-        uses: actions/checkout@v4
-
-      - name: 編譯給模擬器用
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -project DrawSeek.xcodeproj \
-            -scheme DrawSeek \
-            -configuration Debug \
-            -sdk iphonesimulator \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tail -15
-
-      - name: 啟動模擬器並逐一截圖
+      - name: 啟動模擬器並安裝
         run: |
           set -e
           UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "SIM_UDID=$UDID" >> $GITHUB_ENV
           echo "使用模擬器 $UDID"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time "17:59" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-
           APP=$(find build/Build/Products -maxdepth 3 -name "DrawSeek.app" | head -1)
+          echo "APP_PATH=$APP" >> $GITHUB_ENV
           xcrun simctl install "$UDID" "$APP"
 
+      - name: 逐一截下每個畫面
+        run: |
+          set -e
           mkdir -p ci-shots
           i=0
           for P in launch permission hostRoom joinRoom lobby pickSetter \
@@ -94,64 +72,63 @@ jobs:
                    roundResult scoreboard; do
             i=$((i+1))
             N=$(printf "%02d" $i)
-            xcrun simctl terminate "$UDID" com.example.DrawSeek 2>/dev/null || true
+            xcrun simctl terminate "$SIM_UDID" com.example.DrawSeek 2>/dev/null || true
             sleep 1
-            xcrun simctl launch "$UDID" com.example.DrawSeek -screenshot "$P"
+            xcrun simctl launch "$SIM_UDID" com.example.DrawSeek -screenshot "$P"
             sleep 4
-            xcrun simctl io "$UDID" screenshot "ci-shots/$N-$P.png"
+            xcrun simctl io "$SIM_UDID" screenshot "ci-shots/$N-$P.png"
             echo "拍好 $N-$P"
           done
-          ls -la ci-shots
 
       - name: 錄一段自動示範影片
+        continue-on-error: true
         run: |
-          set -e
-          UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
-          xcrun simctl terminate "$UDID" com.example.DrawSeek 2>/dev/null || true
+          xcrun simctl terminate "$SIM_UDID" com.example.DrawSeek 2>/dev/null || true
           sleep 2
-          xcrun simctl io "$UDID" recordVideo --codec h264 --force ci-shots/demo.mp4 &
+          xcrun simctl io "$SIM_UDID" recordVideo --codec h264 --force ci-shots/demo.mp4 &
           REC=$!
           sleep 2
-          xcrun simctl launch "$UDID" com.example.DrawSeek -autodemo
+          xcrun simctl launch "$SIM_UDID" com.example.DrawSeek -autodemo
           sleep 95
           kill -INT $REC 2>/dev/null || true
-          wait $REC 2>/dev/null || true
+          sleep 4
           ls -la ci-shots/demo.mp4 || echo "沒錄到影片"
 
-      - name: 打包模擬器版本的 App
+      - name: 打包模擬器版本並發佈
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          APP=$(find build/Build/Products -maxdepth 3 -name "DrawSeek.app" | head -1)
-          echo "打包 $APP"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" DrawSeek-simulator.zip
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" DrawSeek-simulator.zip
           ls -la DrawSeek-simulator.zip
           gh release delete simulator --yes --cleanup-tag 2>/dev/null || true
+          sleep 2
           gh release create simulator DrawSeek-simulator.zip \
-            -t "模擬器版本（給 Appetize 用）" \
-            -n "把這個 zip 上傳到 Appetize.io 或 Codemagic App Preview，就能在瀏覽器裡直接操作這個 App，不需要 Mac。"
+            -t "模擬器版本（在瀏覽器裡玩）" \
+            -n "把 DrawSeek-simulator.zip 上傳到 Appetize.io，就能在瀏覽器裡直接操作這個 App，不需要 Mac。"
 
-      - name: 把截圖存回 repo
+      - name: 把截圖和影片存回 repo
         if: always()
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add -f ci-shots || true
           if git diff --cached --quiet; then
-            echo "截圖沒有變化"
+            echo "沒有變化"
           else
-            git commit -m "CI 截圖 (run ${{ github.run_number }}) [skip ci]"
+            git commit -m "CI 截圖與示範影片 (run ${{ github.run_number }}) [skip ci]"
+            git pull --rebase --autostash || true
             git push
           fi
 
-      - name: 上傳截圖
+      - name: 上傳產物
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: simulator-screenshots
+          name: drawseek-build
           path: |
             ci-shots/*.png
             ci-shots/*.mp4
             DrawSeek-simulator.zip
+            build.log
           if-no-files-found: ignore
