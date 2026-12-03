@@ -14,7 +14,7 @@ import PhotosUI
 struct SetterShootView: View {
     @EnvironmentObject var game: GameStore
 
-    @State private var photos: [UIImage] = []
+    @State private var photos: [UIImage] = ScreenshotMode.isOn ? [PhotoSource.sample].compactMap { $0 } : []
     @State private var selected: Int = 0
     @State private var showCamera = false
     @State private var pickerItem: PhotosPickerItem?
@@ -185,12 +185,15 @@ final class SetterDraftBox {
 struct SetterDrawView: View {
     @EnvironmentObject var game: GameStore
 
-    @State private var sketch = Sketch()
+    @State private var sketch: Sketch = ScreenshotMode.isOn ? .samplePlane : Sketch()
     @State private var penIndex = 0
     @State private var eraseMode = false
     @State private var title = ""
 
-    private var photos: [UIImage] { SetterDraftBox.shared.photos }
+    private var photos: [UIImage] {
+        if ScreenshotMode.isOn { return [PhotoSource.sample].compactMap { $0 } }
+        return SetterDraftBox.shared.photos
+    }
 
     var body: some View {
         VStack(spacing: 14) {

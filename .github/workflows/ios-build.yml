@@ -51,11 +51,12 @@ jobs:
           if-no-files-found: ignore
 
   screenshot:
-    name: 開模擬器截圖
+    name: 開模擬器截所有畫面
     needs: build
     runs-on: macos-15
-    timeout-minutes: 25
-    continue-on-error: true
+    timeout-minutes: 35
+    permissions:
+      contents: write
 
     steps:
       - name: 取得程式碼
@@ -71,29 +72,54 @@ jobs:
             -sdk iphonesimulator \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tail -20
+            2>&1 | tail -15
 
-      - name: 啟動模擬器、安裝並截圖
+      - name: 啟動模擬器並逐一截圖
         run: |
           set -e
-          xcrun simctl list devices available
           UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
           echo "使用模擬器 $UDID"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "17:59" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+
           APP=$(find build/Build/Products -maxdepth 3 -name "DrawSeek.app" | head -1)
-          echo "安裝 $APP"
           xcrun simctl install "$UDID" "$APP"
-          xcrun simctl launch "$UDID" com.example.DrawSeek
-          sleep 8
-          xcrun simctl io "$UDID" screenshot 01-launch.png
-          sleep 3
-          xcrun simctl io "$UDID" screenshot 02-launch.png
+
+          mkdir -p ci-shots
+          i=0
+          for P in launch permission hostRoom joinRoom lobby pickSetter \
+                   setterDrawRange setterWaitVotes setterShoot setterDraw setterWait \
+                   seekerVote seekerWaitPuzzle seekerGo seekerShoot seekerWaitOthers \
+                   roundResult scoreboard; do
+            i=$((i+1))
+            N=$(printf "%02d" $i)
+            xcrun simctl terminate "$UDID" com.example.DrawSeek 2>/dev/null || true
+            sleep 1
+            xcrun simctl launch "$UDID" com.example.DrawSeek -screenshot "$P"
+            sleep 4
+            xcrun simctl io "$UDID" screenshot "ci-shots/$N-$P.png"
+            echo "拍好 $N-$P"
+          done
+          ls -la ci-shots
+
+      - name: 把截圖存回 repo
+        if: always()
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -f ci-shots || true
+          if git diff --cached --quiet; then
+            echo "截圖沒有變化"
+          else
+            git commit -m "CI 截圖 (run ${{ github.run_number }}) [skip ci]"
+            git push
+          fi
 
       - name: 上傳截圖
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: simulator-screenshots
-          path: "*.png"
+          path: ci-shots/*.png
           if-no-files-found: ignore

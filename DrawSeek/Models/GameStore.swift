@@ -105,6 +105,10 @@ final class GameStore: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] p in self?.handleLocation(p) }
             .store(in: &bag)
+
+        if let shot = ScreenshotMode.requested {
+            prepareForScreenshot(shot)
+        }
     }
 
     // MARK: 畫面切換
@@ -539,6 +543,8 @@ final class GameStore: ObservableObject {
     }
 
     private func handleLocation(_ p: WPoint) {
+        // 截圖模式的位置是寫死的，不讓定位服務覆蓋掉
+        if ScreenshotMode.isOn { return }
         myLocation = p
         if let last = trail.last, GeoMath.distance(last, p) > 6 {
             trail.append(p)
@@ -594,5 +600,222 @@ final class GameStore: ObservableObject {
         for _ in 0..<2 { s.append(letters.randomElement()!) }
         for _ in 0..<4 { s.append(digits.randomElement()!) }
         return s
+    }
+}
+
+// MARK: - 截圖模式
+//
+// 自動化測試用：用啟動參數 -screenshot <畫面名稱> 直接跳到指定畫面，
+// 並填好示範資料。這樣 CI 可以在模擬器上把每個畫面都截下來，
+// 不需要真的一步一步操作。正常執行時完全不會觸發。
+
+enum ScreenshotMode {
+    static let requested: String? = {
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-screenshot"), i + 1 < args.count {
+            return args[i + 1]
+        }
+        return nil
+    }()
+
+    static var isOn: Bool { requested != nil }
+
+    /// CI 會依這個順序逐一截圖
+    static let allPhases = [
+        "launch", "permission", "hostRoom", "joinRoom", "lobby", "pickSetter",
+        "setterDrawRange", "setterWaitVotes", "setterShoot", "setterDraw", "setterWait",
+        "seekerVote", "seekerWaitPuzzle", "seekerGo", "seekerShoot", "seekerWaitOthers",
+        "roundResult", "scoreboard"
+    ]
+}
+
+extension GameStore {
+
+    func prepareForScreenshot(_ name: String) {
+        cancelJobs()
+        buildDemoPlayers(meIsSetter: name.hasPrefix("setter"))
+
+        switch name {
+        case "launch":
+            players = []
+            phase = .launch
+
+        case "permission":
+            players = []
+            phase = .permission
+
+        case "hostRoom":
+            iAmHost = true
+            phase = .hostRoom
+
+        case "joinRoom":
+            iAmHost = false
+            typedCode = "TK48"
+            phase = .joinRoom
+
+        case "lobby":
+            iAmHost = false
+            phase = .lobby
+
+        case "pickSetter":
+            setterID = players.first(where: { !$0.isMe })?.id
+            rouletteIndex = 1
+            phase = .pickSetter
+
+        case "setterDrawRange":
+            applyRange()
+            phase = .setterDrawRange
+
+        case "setterWaitVotes":
+            applyRange()
+            applyVotes(accepts: 2)
+            phase = .setterWaitVotes
+
+        case "setterShoot":
+            applyRange()
+            phase = .setterShoot
+
+        case "setterDraw":
+            applyRange()
+            phase = .setterDraw
+
+        case "setterWait":
+            applyRange()
+            applyPuzzle()
+            applySubmissions(correct: 2, wrong: 1, includeMe: false)
+            phase = .setterWait
+
+        case "seekerVote":
+            applyRange()
+            applyVotes(accepts: 2)
+            phase = .seekerVote
+
+        case "seekerWaitPuzzle":
+            applyRange()
+            waitMessage = "\(setter?.name ?? "出題者")正在拍謎底、畫下來"
+            phase = .seekerWaitPuzzle
+
+        case "seekerGo":
+            applyRange()
+            applyPuzzle()
+            moveMeNearAnswer()
+            phase = .seekerGo
+
+        case "seekerShoot":
+            applyRange()
+            applyPuzzle()
+            moveMeNearAnswer()
+            phase = .seekerShoot
+
+        case "seekerWaitOthers":
+            applyRange()
+            applyPuzzle()
+            applySubmissions(correct: 1, wrong: 1, includeMe: true)
+            phase = .seekerWaitOthers
+
+        case "roundResult":
+            applyRange()
+            applyPuzzle()
+            applySubmissions(correct: 2, wrong: 2, includeMe: true)
+            applyScores()
+            phase = .roundResult
+
+        case "scoreboard":
+            applyRange()
+            applyPuzzle()
+            applySubmissions(correct: 2, wrong: 2, includeMe: true)
+            applyScores()
+            phase = .scoreboard
+
+        default:
+            phase = .launch
+        }
+    }
+
+    // MARK: 示範資料
+
+    private func buildDemoPlayers(meIsSetter: Bool) {
+        players = [
+            Player(id: UUID(), name: "你", colorIndex: 1, isHost: true, isMe: true),
+            Player(id: UUID(), name: "小米", colorIndex: 0),
+            Player(id: UUID(), name: "阿哲", colorIndex: 2),
+            Player(id: UUID(), name: "大雄", colorIndex: 3),
+            Player(id: UUID(), name: "小傑", colorIndex: 4)
+        ]
+        roomCode = "TK4829"
+        setterID = meIsSetter ? players[0].id : players[1].id
+    }
+
+    private func applyRange() {
+        polygon = CampusWorld.defaultRange
+        let c = GeoMath.centroid(polygon)
+        myLocation = WPoint(c.x - 60, c.y + 20)
+        trail = [CampusWorld.playerStart,
+                 WPoint(130, 430), WPoint(150, 350), myLocation]
+        inRange = true
+    }
+
+    private func moveMeNearAnswer() {
+        myLocation = WPoint(CampusWorld.answerSpot.x - 18, CampusWorld.answerSpot.y + 16)
+        inRange = true
+        nearAnswer = true
+    }
+
+    private func applyVotes(accepts: Int) {
+        votes = [:]
+        var n = 0
+        for p in players where p.id != setterID {
+            guard n < accepts else { break }
+            votes[p.id] = .accept
+            n += 1
+        }
+    }
+
+    private func applyPuzzle() {
+        guard let sid = setterID else { return }
+        let photos = [PhotoSource.sample].compactMap { $0 }
+        puzzle = Puzzle(setterID: sid,
+                        polygon: polygon,
+                        answer: CampusWorld.answerSpot,
+                        photos: photos,
+                        sketch: .samplePlane,
+                        title: "丘逢甲紀念館前的飛機")
+    }
+
+    private func applySubmissions(correct: Int, wrong: Int, includeMe: Bool) {
+        submissions = [:]
+        var c = correct, w = wrong
+        for p in seekers {
+            if !includeMe && p.isMe { continue }
+            if c > 0 {
+                submissions[p.id] = Submission(playerID: p.id, location: CampusWorld.answerSpot,
+                                               correct: true, photo: nil)
+                if p.isMe { iGuessedRight = true }
+                c -= 1
+            } else if w > 0 {
+                submissions[p.id] = Submission(playerID: p.id, location: WPoint(180, 320),
+                                               correct: false, photo: nil)
+                w -= 1
+            }
+        }
+    }
+
+    private func applyScores() {
+        let total = seekers.count
+        let right = submissions.values.filter { $0.correct }.count
+        hitRate = total > 0 ? Double(right) / Double(total) : 0
+        setterGain = Scoring.setterPoints(hitRate: hitRate)
+        for i in players.indices {
+            if players[i].id == setterID {
+                players[i].lastGain = setterGain
+                players[i].score = setterGain
+            } else if submissions[players[i].id]?.correct == true {
+                players[i].lastGain = Scoring.correctGuessPoints
+                players[i].score = Scoring.correctGuessPoints
+            } else {
+                players[i].lastGain = 0
+                players[i].score = 0
+            }
+        }
     }
 }
