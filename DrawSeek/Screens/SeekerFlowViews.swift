@@ -156,7 +156,7 @@ struct SeekerGoView: View {
 struct SeekerShootView: View {
     @EnvironmentObject var game: GameStore
 
-    @State private var photo: UIImage? = ScreenshotMode.isOn ? PhotoSource.sample : nil
+    @State private var photo: UIImage? = (ScreenshotMode.isOn || AutoDemoMode.isOn) ? PhotoSource.sample : nil
     @State private var showCamera = false
     @State private var pickerItem: PhotosPickerItem?
 

@@ -108,6 +108,8 @@ final class GameStore: ObservableObject {
 
         if let shot = ScreenshotMode.requested {
             prepareForScreenshot(shot)
+        } else if AutoDemoMode.isOn {
+            runAutoDemo()
         }
     }
 
@@ -812,6 +814,83 @@ extension GameStore {
                 players[i].lastGain = 0
                 players[i].score = 0
             }
+        }
+    }
+}
+
+// MARK: - 自動示範模式
+//
+// 用啟動參數 -autodemo 啟動後，App 會自己把一整輪玩過一遍：
+// 建房間 → 選出題者 → 確認範圍 → 走進範圍 → 找到並拍照 → 看結果 → 看排行。
+// 用途有兩個：
+//   1. CI 可以錄下完整的操作影片，不需要有人手動點
+//   2. 發表時萬一現場出狀況，這段影片可以當備案
+// 它呼叫的都是一般操作會呼叫的同一批方法，所以畫面和動畫跟真的玩一模一樣。
+
+enum AutoDemoMode {
+    static var isOn: Bool {
+        ProcessInfo.processInfo.arguments.contains("-autodemo")
+    }
+}
+
+extension GameStore {
+
+    func runAutoDemo() {
+        Task { @MainActor in
+            await pause(2.0)
+
+            tapCreateRoom()
+            await waitFor(.permission)
+            await pause(3.0)
+
+            finishPermission()
+            await waitFor(.hostRoom)
+            await pause(5.5)            // 等其他玩家陸續加入
+
+            beginRound()
+            await waitFor(.pickSetter)
+            await pause(3.0)            // 看轉盤轉完
+
+            if let bot = players.first(where: { !$0.isMe }) {
+                chooseSetter(bot)
+            }
+            await pause(1.8)
+
+            confirmSetter()
+            await waitFor(.seekerVote, timeout: 25)
+            await pause(3.0)
+
+            castMyVote(.accept)
+            await waitFor(.seekerGo, timeout: 30)
+            await pause(2.5)
+
+            let a = puzzle?.answer ?? CampusWorld.answerSpot
+            walk(to: WPoint(a.x - 80, a.y + 70))   // 走進範圍
+            await pause(4.5)
+            walk(to: WPoint(a.x + 10, a.y + 12))   // 走到答案旁
+            await pause(4.5)
+
+            go(.seekerShoot)
+            await pause(4.0)
+
+            submitGuess(photo: PhotoSource.sample)
+            await waitFor(.roundResult, timeout: 35)
+            await pause(7.0)
+
+            showScoreboard()
+            await pause(6.0)
+        }
+    }
+
+    private func pause(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// 等到進入指定畫面再往下，時間抓不準也不會亂掉
+    private func waitFor(_ target: Phase, timeout: Double = 15) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while phase != target && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 200_000_000)
         }
     }
 }

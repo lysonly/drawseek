@@ -103,6 +103,35 @@ jobs:
           done
           ls -la ci-shots
 
+      - name: 錄一段自動示範影片
+        run: |
+          set -e
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          xcrun simctl terminate "$UDID" com.example.DrawSeek 2>/dev/null || true
+          sleep 2
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force ci-shots/demo.mp4 &
+          REC=$!
+          sleep 2
+          xcrun simctl launch "$UDID" com.example.DrawSeek -autodemo
+          sleep 95
+          kill -INT $REC 2>/dev/null || true
+          wait $REC 2>/dev/null || true
+          ls -la ci-shots/demo.mp4 || echo "沒錄到影片"
+
+      - name: 打包模擬器版本的 App
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          APP=$(find build/Build/Products -maxdepth 3 -name "DrawSeek.app" | head -1)
+          echo "打包 $APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" DrawSeek-simulator.zip
+          ls -la DrawSeek-simulator.zip
+          gh release delete simulator --yes --cleanup-tag 2>/dev/null || true
+          gh release create simulator DrawSeek-simulator.zip \
+            -t "模擬器版本（給 Appetize 用）" \
+            -n "把這個 zip 上傳到 Appetize.io 或 Codemagic App Preview，就能在瀏覽器裡直接操作這個 App，不需要 Mac。"
+
       - name: 把截圖存回 repo
         if: always()
         run: |
@@ -121,5 +150,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: simulator-screenshots
-          path: ci-shots/*.png
+          path: |
+            ci-shots/*.png
+            ci-shots/*.mp4
+            DrawSeek-simulator.zip
           if-no-files-found: ignore
