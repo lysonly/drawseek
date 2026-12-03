@@ -21,6 +21,12 @@ struct Player: Identifiable, Equatable {
     var lastGain: Int = 0
 
     static func == (a: Player, b: Player) -> Bool { a.id == b.id }
+
+    /// 名字已經是「你」的話就不再重複標記
+    var displayName: String {
+        (isMe && name != "你") ? "\(name)（你）" : name
+    }
+    var needsMeChip: Bool { isMe && name != "你" }
 }
 
 // MARK: - 題目

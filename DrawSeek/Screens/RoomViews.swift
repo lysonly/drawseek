@@ -119,7 +119,7 @@ struct PlayerRow: View {
             AvatarView(name: player.name, colorIndex: player.colorIndex, size: 38)
             Text(player.name).font(.ui(17, .semibold)).foregroundColor(DS.ink)
             if player.isHost { Chip(text: "房主", bg: DS.yelT) }
-            if player.isMe { Chip(text: "你", bg: DS.group) }
+            if player.needsMeChip { Chip(text: "你", bg: DS.group) }
             if let e = extraChip { Chip(text: e, bg: DS.group) }
             Spacer(minLength: 4)
             trailingView
@@ -230,7 +230,7 @@ struct Keypad: View {
     @EnvironmentObject var game: GameStore
 
     private let rows: [[String]] = [
-        ["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["T", "0", "⌫"]
+        ["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["", "0", "⌫"]
     ]
 
     var body: some View {
@@ -246,7 +246,16 @@ struct Keypad: View {
         .padding(.horizontal, DS.pad)
     }
 
+    @ViewBuilder
     private func keyButton(_ key: String) -> some View {
+        if key.isEmpty {
+            Color.clear.frame(maxWidth: .infinity).frame(height: 54)
+        } else {
+            realKey(key)
+        }
+    }
+
+    private func realKey(_ key: String) -> some View {
         Button(action: {
             Haptics.tap()
             if key == "⌫" { game.deleteCodeCharacter() } else { game.appendCodeCharacter(key) }

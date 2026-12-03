@@ -41,7 +41,7 @@ struct MapScaffold<Top: View, Sheet: View>: View {
                     buttons
                 }
                 .padding(.trailing, 16)
-                .padding(.top, 120)
+                .padding(.top, 196)
             }
 
             VStack(spacing: 0) {
@@ -332,7 +332,7 @@ struct VoterStrip: View {
                     .transition(.scale.combined(with: .opacity))
                 }
             }
-            Text(p.isMe ? "\(p.name)（你）" : p.name)
+            Text(p.displayName)
                 .font(.ui(13, .semibold)).foregroundColor(DS.ink)
                 .lineLimit(1).minimumScaleFactor(0.8)
             Text(statusText(choice))

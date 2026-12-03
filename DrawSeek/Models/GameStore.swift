@@ -593,13 +593,9 @@ final class GameStore: ObservableObject {
 
     // MARK: 工具
 
+    /// 6 位數字，電話鍵盤就打得完，念給朋友聽也不會錯
     static func makeRoomCode() -> String {
-        let letters = Array("ABCDEFGHJKLMNPQRSTUVWXYZ")
-        let digits = Array("23456789")
-        var s = ""
-        for _ in 0..<2 { s.append(letters.randomElement()!) }
-        for _ in 0..<4 { s.append(digits.randomElement()!) }
-        return s
+        (0..<6).map { _ in String(Int.random(in: 0...9)) }.joined()
     }
 }
 
@@ -650,7 +646,7 @@ extension GameStore {
 
         case "joinRoom":
             iAmHost = false
-            typedCode = "TK48"
+            typedCode = "4816"
             phase = .joinRoom
 
         case "lobby":
@@ -742,7 +738,7 @@ extension GameStore {
             Player(id: UUID(), name: "大雄", colorIndex: 3),
             Player(id: UUID(), name: "小傑", colorIndex: 4)
         ]
-        roomCode = "TK4829"
+        roomCode = "481629"
         setterID = meIsSetter ? players[0].id : players[1].id
     }
 

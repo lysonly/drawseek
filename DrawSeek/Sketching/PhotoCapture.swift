@@ -86,9 +86,10 @@ struct CameraFrame<Top: View, Overlay: View, Bottom: View>: View {
 
             ZStack {
                 if let img = image {
-                    Image(uiImage: img)
-                        .resizable()
-                        .scaledToFill()
+                    // 用 Color.clear 當容器，照片才不會把整個版面撐寬
+                    Color.clear.overlay(
+                        Image(uiImage: img).resizable().scaledToFill()
+                    )
                 } else {
                     ZStack {
                         Color(hex: 0x23211C)
@@ -104,7 +105,7 @@ struct CameraFrame<Top: View, Overlay: View, Bottom: View>: View {
                 Reticle()
                 overlay
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
 
             bottom

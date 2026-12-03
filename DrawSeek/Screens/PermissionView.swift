@@ -45,8 +45,8 @@ struct PermissionView: View {
 
     private var mapCard: some View {
         ZStack {
-            GameMapView(center: WPoint(196, 252), metersAcross: 170, mode: .display,
-                        me: WPoint(196, 252), ripple: true)
+            GameMapView(center: WPoint(238, 250), metersAcross: 180, mode: .display,
+                        me: WPoint(238, 258), ripple: true)
         }
         .frame(height: 196)
         .clipShape(RoundedRectangle(cornerRadius: DS.rLarge, style: .continuous))

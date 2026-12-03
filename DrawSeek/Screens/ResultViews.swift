@@ -229,7 +229,7 @@ struct RoundResultView: View {
                         .overlay(Circle().stroke(Color.white, lineWidth: 2))
                         .offset(x: 2, y: 2)
                     }
-                    Text(p.isMe ? "\(p.name)（你）" : p.name)
+                    Text(p.displayName)
                         .font(.ui(13, .semibold)).foregroundColor(DS.ink)
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
@@ -293,7 +293,7 @@ struct ScoreboardView: View {
                 .frame(width: 22, alignment: .leading)
             AvatarView(name: player.name, colorIndex: player.colorIndex, size: 38)
             VStack(alignment: .leading, spacing: 3) {
-                Text(player.isMe ? "\(player.name)（你）" : player.name)
+                Text(player.displayName)
                     .font(.ui(17, player.isMe ? .bold : .semibold)).foregroundColor(DS.ink)
                 gainChip(player)
             }

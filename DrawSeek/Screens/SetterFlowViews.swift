@@ -337,39 +337,40 @@ struct SetterWaitView: View {
 
 struct HiddenGauge: View {
     var body: some View {
-        ZStack {
-            GaugeArc(progress: 1)
-                .stroke(Color(hex: 0xE7E1D3),
-                        style: StrokeStyle(lineWidth: 18, lineCap: .butt))
-            GaugeArc(progress: 1, from: 0.40, to: 0.60)
-                .stroke(DS.grn, style: StrokeStyle(lineWidth: 18, lineCap: .butt))
-            VStack(spacing: 2) {
-                Text("50% 最高分").font(.ui(14, .bold)).foregroundColor(DS.grnD)
-                    .offset(y: -44)
-                Text("?").font(.mono(46, .bold)).foregroundColor(DS.ter)
-                    .offset(y: -8)
+        VStack(spacing: 6) {
+            Text("50% 最高分").font(.ui(14, .bold)).foregroundColor(DS.grnD)
+            ZStack {
+                GaugeArc(progress: 1)
+                    .stroke(Color(hex: 0xE7E1D3),
+                            style: StrokeStyle(lineWidth: 18, lineCap: .butt))
+                GaugeArc(progress: 1, from: 0.40, to: 0.60)
+                    .stroke(DS.grn, style: StrokeStyle(lineWidth: 18, lineCap: .butt))
+                VStack(spacing: 0) {
+                    Spacer()
+                    Text("?").font(.mono(44, .bold)).foregroundColor(DS.ter)
+                    HStack {
+                        Text("0%").font(.ui(13)).foregroundColor(DS.sec)
+                        Spacer()
+                        Text("100%").font(.ui(13)).foregroundColor(DS.sec)
+                    }
+                    .padding(.top, 6)
+                }
             }
-            HStack {
-                Text("0%").font(.ui(13)).foregroundColor(DS.sec)
-                Spacer()
-                Text("100%").font(.ui(13)).foregroundColor(DS.sec)
-            }
-            .padding(.horizontal, 18)
-            .offset(y: 56)
+            .frame(height: 118)
         }
-        .padding(.horizontal, 28)
+        .padding(.horizontal, 26)
     }
 }
 
-/// 半圓弧：0 在左邊、1 在右邊
+/// 半圓弧，從左邊（0%）畫到右邊（100%），底邊貼齊框的下緣
 struct GaugeArc: Shape {
     var progress: Double
     var from: Double = 0
     var to: Double = 1
 
     func path(in rect: CGRect) -> Path {
-        let radius = min(rect.width, rect.height * 2) / 2 - 10
-        let center = CGPoint(x: rect.midX, y: rect.midY + radius / 2)
+        let radius = min(rect.width / 2 - 10, rect.height - 28)
+        let center = CGPoint(x: rect.midX, y: rect.maxY - 22)
         let start = Angle.degrees(180 + 180 * from)
         let end = Angle.degrees(180 + 180 * (from + (to - from) * progress))
         var p = Path()
