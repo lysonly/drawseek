@@ -92,6 +92,13 @@ jobs:
           sleep 95
           kill -INT $REC 2>/dev/null || true
           sleep 4
+          # 原始檔約 50MB，壓過再存回 repo
+          if [ -f ci-shots/demo.mp4 ]; then
+            ffmpeg -v error -y -i ci-shots/demo.mp4 -vf "scale=-2:900" \
+              -c:v libx264 -crf 30 -preset medium -an -movflags +faststart \
+              ci-shots/demo-small.mp4
+            mv ci-shots/demo-small.mp4 ci-shots/demo.mp4
+          fi
           ls -la ci-shots/demo.mp4 || echo "沒錄到影片"
 
       - name: 打包模擬器版本並發佈
